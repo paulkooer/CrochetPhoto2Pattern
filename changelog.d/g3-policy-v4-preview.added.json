@@ -1,0 +1,8 @@
+{
+  "zh": [
+    "新增未正式采用的 G3 策略 v4 预览：按匿名作品身份留出、固定部件覆盖、数量真值和多主色集合召回检查；保留历史 v3 策略与证据。"
+  ],
+  "en": [
+    "Add a non-adopted G3 policy-v4 preview for work-level holdout isolation, fixed part coverage, quantity ground truth and dominant-color set recall; preserve historical policy 3 and evidence."
+  ]
+}

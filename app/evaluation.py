@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -28,7 +28,11 @@ from app.schemas import PART_NAMES, ResultData
 from app.utils.images import MAX_UPLOAD_MB, load_image_bytes, load_image_file
 
 MANIFEST_NAME = "eval_manifest.json"
-MANIFEST_SCHEMA_VERSION = Literal[2]
+MANIFEST_SCHEMA_VERSION = Literal[2, 3]
+PREVIEW_REPORT_SCHEMA_VERSION = 7
+# Frozen candidate scope; adding a PartKind does not silently alter this policy.
+V4_REQUIRED_PARTS = ("头部", "身体", "手臂", "腿部", "尾巴", "耳朵", "帽子", "裙子")
+V4_OPTIONAL_PARTS = ("尾巴", "耳朵", "帽子", "裙子")
 REPORT_SCHEMA_VERSION = 6
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_CASES = 500
@@ -36,6 +40,7 @@ ALLOWED_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 REVIEW_HINT_FLAGS = {"耳朵": "possible_ears", "裙子": "possible_skirt", "尾巴": "possible_tail"}
 
 EvaluationRunner = Callable[[Image.Image], Mapping[str, Any]]
+WorkId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 
 
 class EvaluationDatasetError(ValueError):
@@ -62,6 +67,14 @@ class ExpectedLabels(_StrictModel):
     parts: list[str] = Field(min_length=1, max_length=len(PART_NAMES))
     flare: bool | None = None
     dominant_colors: list[str] = Field(default_factory=list, max_length=3)
+    # Schema 3 preview only: independent human-labelled physical quantities.
+    part_quantities: dict[str, Annotated[int, Field(strict=True, ge=1, le=20)]] | None = None
+
+    @model_validator(mode="after")
+    def _quantity_labels(self) -> ExpectedLabels:
+        if self.part_quantities is not None and set(self.part_quantities) != set(self.parts):
+            raise ValueError("part_quantities must label exactly the expected parts")
+        return self
 
     @field_validator("parts")
     @classmethod
@@ -156,6 +169,7 @@ class EvaluationCase(_StrictModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     rights: CaseRightsEvidence
     expected: ExpectedLabels
+    work_id: WorkId | None = None
     tags: list[str] = Field(min_length=1, max_length=12)
     notes: str | None = Field(default=None, max_length=500)
 
@@ -195,6 +209,7 @@ class EvaluationThresholds(_StrictModel):
 class EvaluationManifest(_StrictModel):
     schema_version: Literal[MANIFEST_SCHEMA_VERSION]
     dataset: DatasetMetadata
+    development_work_ids: list[WorkId] | None = Field(default=None, min_length=1, max_length=5000)
     thresholds: EvaluationThresholds = Field(default_factory=EvaluationThresholds)
     cases: list[EvaluationCase] = Field(min_length=1, max_length=MAX_CASES)
 
@@ -206,6 +221,21 @@ class EvaluationManifest(_StrictModel):
             raise ValueError("case ids must be unique")
         if len(set(files)) != len(files):
             raise ValueError("case files must be unique")
+
+        if self.schema_version == 2:
+            if self.development_work_ids is not None or any(
+                case.work_id is not None or case.expected.part_quantities is not None for case in self.cases
+            ):
+                raise ValueError("work identity and quantity truth require schema_version 3")
+        else:
+            if self.development_work_ids is None:
+                raise ValueError("schema_version 3 requires a declared development_work_ids inventory")
+            if len(set(self.development_work_ids)) != len(self.development_work_ids):
+                raise ValueError("development_work_ids must be unique")
+            for case in self.cases:
+                if (case.work_id is None or case.expected.part_quantities is None
+                        or not case.expected.dominant_colors):
+                    raise ValueError("schema_version 3 requires work_id, part_quantities and dominant_colors")
 
         dataset_bases = {
             {
@@ -415,6 +445,7 @@ def _evaluate_case(
     for tag in case.tags:
         totals.tag_counts[tag] = totals.tag_counts.get(tag, 0) + 1
     expected_parts = set(case.expected.parts)
+    delivered: dict[str, int] = {}
     try:
         # Hash and decode the same bounded, immutable read. Reopening the
         # path for either operation can attribute different pixels to this hash.
@@ -572,6 +603,22 @@ def _evaluate_case(
             "error": {"type": type(exc).__name__, "message": str(exc)[:500]},
         }
 
+    # Retain the exact schema-2 report contract. Schema 3 has independently
+    # labelled counts and a simultaneous dominant palette, not alternatives.
+    if case.work_id is not None and case.expected.part_quantities is not None:
+        actual_quantities = delivered if case_report["error"] is None else {}
+        expected_colors = set(case.expected.dominant_colors)
+        actual_colors = set(case_report["actual_colors_top3"])
+        shared_colors = len(expected_colors & actual_colors)
+        case_report.update({
+            "work_id": case.work_id,
+            "expected_part_quantities": case.expected.part_quantities,
+            "actual_part_quantities": actual_quantities,
+            "part_quantities_exact": actual_quantities == case.expected.part_quantities,
+            "color_set_recall": shared_colors / len(expected_colors) if expected_colors else 0.0,
+            "color_set_precision": shared_colors / len(actual_colors) if actual_colors else 0.0,
+        })
+
     totals.part_f1_values.append(part_f1)
     if flare_match is not None:
         totals.flare_matches.append(float(flare_match))
@@ -584,6 +631,56 @@ def _evaluate_case(
     totals.parade_syntax_values.append(float(parade_syntax_ok))
     totals.case_pass_values.append(float(case_passed))
     totals.case_reports.append(case_report)
+
+
+def _policy_v4_preview(
+    manifest: EvaluationManifest, cases: list[dict[str, Any]], runner: EvaluationRunner | None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Candidate-only coverage and truth gates, in addition to the policy-3 floors."""
+    work_ids = {case.work_id for case in manifest.cases if case.work_id is not None}
+    overlap = work_ids.intersection(manifest.development_work_ids or ())
+    positive = {
+        name: len({case.work_id for case in manifest.cases if name in case.expected.parts})
+        for name in V4_REQUIRED_PARTS
+    }
+    negative = {
+        name: len({case.work_id for case in manifest.cases if name not in case.expected.parts})
+        for name in V4_OPTIONAL_PARTS
+    }
+    quantity_rate = _mean([float(case["part_quantities_exact"]) for case in cases])
+    palette_recall = _mean([case["color_set_recall"] for case in cases])
+    palette_precision = _mean([case["color_set_precision"] for case in cases])
+    reasons = []
+    if len(work_ids) < 30:
+        reasons.append("v4 preview requires at least 30 independent holdout works")
+    if len(work_ids) != len(manifest.cases):
+        reasons.append("v4 preview allows only one scored holdout photo per work_id")
+    if overlap:
+        reasons.append("v4 preview: development and holdout work_id inventories overlap")
+    sparse_positive = [name for name, count in positive.items() if count < 5]
+    sparse_negative = [name for name, count in negative.items() if count < 5]
+    if sparse_positive:
+        reasons.append("v4 preview requires 5 positive works per required part: "
+                       + ", ".join(sparse_positive))
+    if sparse_negative:
+        reasons.append("v4 preview requires 5 negative works per optional part: "
+                       + ", ".join(sparse_negative))
+    if quantity_rate is None or quantity_rate < 0.8:
+        reasons.append("v4 preview requires exact delivered part quantities in at least 80% of cases")
+    if palette_recall is None or palette_recall < 0.8:
+        reasons.append("v4 preview requires mean dominant-color set recall of at least 0.8")
+    if runner is not None:
+        reasons.append("v4 preview: custom runners are diagnostic only, not default-pipeline evidence")
+    return {
+        "unique_holdout_works": len(work_ids),
+        "declared_development_works": len(manifest.development_work_ids or ()),
+        "declared_work_overlap_count": len(overlap),
+        "required_part_positive_works": positive,
+        "optional_part_negative_works": negative,
+        "part_quantities_exact_rate": quantity_rate,
+        "dominant_color_set_recall": palette_recall,
+        "dominant_color_set_precision": palette_precision,
+    }, reasons
 
 
 def _evaluation_report(
@@ -682,7 +779,7 @@ def _evaluation_report(
         reasons.append("analysis, structure and delivered parts/counts must agree in every case")
     if macro_part_f1 is None or baseline_f1 is None or macro_part_f1 <= baseline_f1:
         reasons.append("delivered part macro F1 must exceed the fixed humanoid-template baseline")
-    readiness = {
+    readiness: dict[str, Any] = {
         "policy_version": 3, "requested": release,
         "quality_metrics": {"delivered_parts_exact_rate": exact_rate,
                             "part_recall": part_recall, "flare_class_recall": flare_recall,
@@ -694,8 +791,28 @@ def _evaluation_report(
         "manual_checks_required": ["image authenticity and scene/label review",
                                    "rights evidence review", "physical crochet trials"],
     }
+    if manifest.schema_version == 3:
+        metrics_v4, blockers_v4 = _policy_v4_preview(manifest, totals.case_reports, runner)
+        readiness["policy_version"] = 4
+        readiness["policy_status"] = "candidate_preview_not_adopted"
+        readiness["v3_criteria_met"] = readiness["automated_passed"]
+        readiness["quality_metrics"].update(metrics_v4)
+        reasons.extend(blockers_v4)
+        if not release:
+            reasons.append("v4 preview readiness requires strict evaluation")
+        readiness["preview_blocking_reasons"] = list(reasons)
+        readiness["preview_automated_passed"] = not reasons
+        # A candidate pass is experimental evidence, not an adopted release gate.
+        # Existing release consumers must remain fail-closed.
+        reasons.append("policy v4 preview has not been adopted for release evidence")
+        readiness["automated_passed"] = False
+        readiness["manual_checks_required"].append(
+            "work grouping, near-duplicate and development inventory review; "
+            "quantity and palette truth review"
+        )
     return {
-        "report_schema_version": REPORT_SCHEMA_VERSION,
+        "report_schema_version": (PREVIEW_REPORT_SCHEMA_VERSION if manifest.schema_version == 3
+                                  else REPORT_SCHEMA_VERSION),
         "generated_at": datetime.now(UTC).isoformat(),
         "application_version": _application_version(),
         "evaluator": {
@@ -765,7 +882,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="在授权真实照片集上运行本地、可审计的质量评测",
     )
     parser.add_argument("--dataset", required=True, help="含 eval_manifest.json 的数据集目录")
-    parser.add_argument("--release", action="store_true", help="检查发布所需样本、覆盖、标签和固定质量下限")
+    strict_mode = parser.add_mutually_exclusive_group()
+    strict_mode.add_argument("--release", action="store_true", help="检查现行发布策略的严格门槛")
+    strict_mode.add_argument("--preview-v4", action="store_true",
+                             help="严格评测候选策略v4，不作为发布通过证据")
     parser.add_argument("--out", help="JSON 报告路径；省略时输出到 stdout")
     parser.add_argument(
         "--allow-fail",
@@ -778,7 +898,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        report = evaluate_dataset(args.dataset, release=args.release)
+        report = evaluate_dataset(args.dataset, release=args.release or args.preview_v4)
+        if args.preview_v4 and (
+            report["release_readiness"].get("policy_status") != "candidate_preview_not_adopted"
+        ):
+            raise EvaluationDatasetError("--preview-v4 requires a schema_version 3 manifest")
     except EvaluationDatasetError as exc:
         print(f"评测数据集无效: {exc}", file=sys.stderr)
         return 1
@@ -797,6 +921,11 @@ def main(argv: list[str] | None = None) -> int:
         f"· pass_rate={summary['case_pass_rate']} · passed={summary['passed']}",
         file=sys.stderr,
     )
+    if args.preview_v4:
+        readiness = report["release_readiness"]
+        print(f"候选策略v4预览检查: {readiness['preview_automated_passed']} · "
+              f"{'; '.join(readiness['preview_blocking_reasons'])}；不作为发布证据", file=sys.stderr)
+        return 0 if readiness["preview_automated_passed"] else 2
     if args.release:
         readiness = report["release_readiness"]
         print(f"发布自动检查: {readiness['automated_passed']} · "
