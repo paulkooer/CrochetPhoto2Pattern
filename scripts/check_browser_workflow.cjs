@@ -1128,6 +1128,48 @@ print(json.dumps({"source": b.source.hex(), "record": b.record.model_dump(mode="
       await collisionFresh.screenshot({path:path.join(output,'collision-progress-restored.png'),fullPage:true});
       record('legacy collision requires recovery, then separate copy progress survives a fresh project restore');
     }
+    // Exercise the actual cardigan entry, not just the ordinary doll PDF path.
+    const cardiganContext = await context();
+    const cardiganPage = lastPage = await cardiganContext.newPage();
+    await cardiganPage.goto(baseURL);
+    await cardiganPage.getByRole('tab',{name:'手动输入',exact:true}).click();
+    await settle(cardiganPage);
+    const cardiganPanel = cardiganPage.getByRole('tabpanel',{name:'手动输入',exact:true});
+    const gaugeMode = key(cardiganPanel,'cardigan_gauge_mode');
+    await reveal(gaugeMode);
+    await gaugeMode.getByText('填入自己的小样密度',{exact:true}).click();
+    await settle(cardiganPage);
+    const generateCardigan = key(cardiganPanel,'cardigan_generate').getByRole('button');
+    await expect(generateCardigan).toBeDisabled();
+    await gaugeMode.getByText('用假设密度查看工程示例',{exact:true}).click();
+    await settle(cardiganPage);
+    await fillKey(cardiganPage,cardiganPanel,'cardigan_example_hook','2.5');
+    await clickKey(cardiganPage,cardiganPanel,'cardigan_generate');
+    const designReport = JSON.parse(await download(cardiganPage,
+      key(cardiganPanel,'cardigan_download_report').getByRole('button'),path.join(output,'cardigan-25-report.json')));
+    assert.equal(designReport.stage,'integrated_open_cuffs');
+    assert.equal(designReport.request.method.hook_mm,2.5);
+    assert.equal(designReport.request.dimension_basis,'hypothetical');
+    const cardiganPlan = JSON.parse(await download(cardiganPage,
+      key(cardiganPanel,'cardigan_download_plan').getByRole('button'),path.join(output,'cardigan-25-plan.json')));
+    assert(cardiganPlan.gauges.length > 0);
+    assert(cardiganPlan.gauges.every(gauge => gauge.hook_mm === 2.5));
+    await clickKey(cardiganPage,cardiganPanel,'cardigan_prepare_pdf');
+    const cardiganPdf = await download(cardiganPage,
+      key(cardiganPanel,'cardigan_download_pdf').getByRole('button'),path.join(output,'cardigan-25.pdf'));
+    assert.equal(cardiganPdf.subarray(0,5).toString(),'%PDF-');
+    await fillKey(cardiganPage,cardiganPanel,'cardigan_example_hook','2.75');
+    for (const name of ['cardigan_download_report','cardigan_download_plan','cardigan_download_pdf','cardigan_prepare_pdf']) {
+      await expect(key(cardiganPanel,name).getByRole('button')).toBeDisabled();
+    }
+    await clickKey(cardiganPage,cardiganPanel,'cardigan_generate');
+    await expect(key(cardiganPanel,'cardigan_download_pdf')).toHaveCount(0);
+    const regeneratedCardigan = JSON.parse(await download(cardiganPage,
+      key(cardiganPanel,'cardigan_download_plan').getByRole('button'),path.join(output,'cardigan-275-plan.json')));
+    assert(regeneratedCardigan.gauges.length > 0);
+    assert(regeneratedCardigan.gauges.every(gauge => gauge.hook_mm === 2.75));
+    record('cardigan explicit hook reaches actual plan/PDF downloads and invalidates stale exports');
+    await cardiganContext.close();
     const mobileContext = await context({width:390,height:844});
     const mobile = lastPage = await mobileContext.newPage();
     await mobile.goto(baseURL);
