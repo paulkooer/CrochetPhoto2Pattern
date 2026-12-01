@@ -29,7 +29,7 @@ from app.models.working_path import (
     compile_working_path,
 )
 
-CARDIGAN_ENGINE_VERSION = "cardigan-parametric-3"
+CARDIGAN_ENGINE_VERSION = "cardigan-parametric-4"
 
 
 class RibGauge(PathModel):
