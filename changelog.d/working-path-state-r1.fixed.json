@@ -1,0 +1,8 @@
+{
+  "zh": [
+    "修复显式用线的分段行翻面状态及接合引拔后继续普通针的工作环定位；同步更新检查范围和导出缓存，不改变实体试钩门槛。"
+  ],
+  "en": [
+    "Correct facing-state updates for tracked segment turns and loop position after ordinary stitches following attaching slips; update scope wording and export cache identity without changing physical-trial gates."
+  ]
+}

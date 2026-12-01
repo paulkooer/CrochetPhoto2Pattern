@@ -223,14 +223,14 @@ def test_every_shape_the_scope_statement_names_is_one_the_checker_still_accepts(
     compile_working_path(plan())
 
 
-def test_a_turn_on_a_segment_row_without_a_side_still_leaves_the_recorded_side_unchanged():
-    assert "在跟踪用线的工序中，未声明正反面的分段行（segment）上声明的翻面不会更新记录的朝向" in CHECK_SCOPE
-    compile_working_path(_turned_segment_then_flat("WS", tracked=True))
+def test_a_turn_on_a_segment_without_a_side_updates_the_tracked_facing_side():
+    assert "声明的翻面不会更新记录的朝向" not in CHECK_SCOPE
+    compile_working_path(_turned_segment_then_flat("RS", tracked=True))
     with pytest.raises(ValueError, match="当前织物朝向与下一行正反面不一致"):
-        compile_working_path(_turned_segment_then_flat("RS", tracked=True))
+        compile_working_path(_turned_segment_then_flat("WS", tracked=True))
 
 
-def test_the_segment_turn_gap_does_not_reach_rows_that_declare_a_side_or_untracked_paths():
+def test_declared_segment_side_and_legacy_untracked_paths_keep_their_behavior():
     # A segment row that declares its side records the turn like any flat row.
     compile_working_path(_turned_segment_then_flat("RS", tracked=True, segment_side="WS"))
     with pytest.raises(ValueError, match="当前织物朝向与下一行正反面不一致"):
@@ -242,9 +242,9 @@ def test_the_segment_turn_gap_does_not_reach_rows_that_declare_a_side_or_untrack
         assert result.to_dict()["yarn_accounting"]["mode"] == "legacy_untracked"
 
 
-def test_the_loop_is_still_recorded_on_the_last_attaching_slip_stitch():
-    assert "工作环记在最后一个接合引拔上" in CHECK_SCOPE
+def test_the_loop_is_recorded_on_the_true_last_stitch_after_attachments():
+    assert "工作环记在最后一个接合引拔上" not in CHECK_SCOPE
+    compile_working_path(_stitches_after_attaching_slip_stitches(Span(edge="band", first=4, last=4)))
     on_slip_stitch = Span(edge="band", first=2, last=2, face="binding")
-    compile_working_path(_stitches_after_attaching_slip_stitches(on_slip_stitch))
     with pytest.raises(ValueError, match="不等于当前工作环"):
-        compile_working_path(_stitches_after_attaching_slip_stitches(Span(edge="band", first=4, last=4)))
+        compile_working_path(_stitches_after_attaching_slip_stitches(on_slip_stitch))

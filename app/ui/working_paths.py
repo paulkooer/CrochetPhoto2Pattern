@@ -18,6 +18,7 @@ from app.models.working_path import (
     WorkingPath,
     compile_working_path,
 )
+from app.ui.export_cache import EXPORT_CACHE_VERSION
 from app.ui.result_renderer import md_safe
 from app.utils.working_path_export import CHECK_SCOPE, export_working_path_markdown, step_text
 from app.utils.working_recipe_export import export_working_recipe_pdf, route_formula
@@ -98,7 +99,8 @@ def render_working_path_reader() -> None:
         st.download_button("下载逐步说明", export_working_path_markdown(plan), "working-path.md",
                            "text/markdown", key="working_path_download_md", disabled=stale)
         if importlib.util.find_spec("reportlab") is not None:
-            plan_hash = hashlib.sha256(plan.model_dump_json().encode()).hexdigest()
+            plan_hash = hashlib.sha256(
+                f"{EXPORT_CACHE_VERSION}:{plan.model_dump_json()}".encode()).hexdigest()
             if st.button("准备工序 PDF", key="working_path_prepare_pdf", disabled=stale):
                 try:
                     st.session_state["working_path_pdf"] = {

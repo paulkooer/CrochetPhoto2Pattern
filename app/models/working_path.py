@@ -511,9 +511,11 @@ class _Compiler:
         else:
             self.pending_chain_work = None
             state.has_worked, state.status = True, "working"
-            if isinstance(step, Route) and step.side is not None:
-                self.expected_side = (("WS" if step.side == "RS" else "RS")
-                                      if step.turn != "none" else step.side)
+            if isinstance(step, Route):
+                side = step.side if step.side is not None else self.expected_side
+                assert side is not None
+                self.expected_side = (("WS" if side == "RS" else "RS")
+                                      if step.turn != "none" else side)
         state.loop_site = self.current_loop
         assert self.expected_side is not None
         state.side = self.expected_side
@@ -775,7 +777,11 @@ class _Compiler:
         for index, site in enumerate(output):
             self.row_index[site] = (step.id, index)
         self.rows[step.id] = step
-        self.current_loop = binding_sites[-1] if binding_sites else output[-1]
+        # A bridge cannot be the last operation. The actual last worked stitch,
+        # not the existence of an earlier attachment, determines the loop.
+        last = step.operations[-1]
+        assert isinstance(last, Work)
+        self.current_loop = binding_sites[-1] if last.disposition == "binding" else output[-1]
         if step.closure != "none":
             self.events.append(StitchEvent(step.id, "invisible_slip", (output[-1], output[0]), (),
                                            role="closure", note=step.closure))
