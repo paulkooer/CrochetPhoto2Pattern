@@ -1,4 +1,6 @@
 """The design UI must expose gaps and bind downloads to the current inputs."""
+import re
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -93,6 +95,44 @@ def test_own_swatch_hook_is_explicit_and_binds_plan_and_downloads():
     app.button(key="cardigan_generate").click().run()
     regenerated = app.session_state["cardigan_design_result"]["report"]["request"]
     assert regenerated["dimension_basis"] == "user_dimensions"
+
+
+def test_nondefault_hook_pdf_prints_actual_gauge_and_invalidates_old_bytes(monkeypatch):
+    pytest.importorskip("reportlab")
+    from reportlab.platypus import Paragraph
+
+    captured = []
+    original = Paragraph.__init__
+
+    def record(self, text, *args, **kwargs):
+        if isinstance(text, str):
+            captured.append(re.sub(r"</?font[^>]*>", "", text))
+        original(self, text, *args, **kwargs)
+
+    monkeypatch.setattr(Paragraph, "__init__", record)
+    app = AppTest.from_string(UI, default_timeout=30).run()
+    app.radio(key="cardigan_gauge_mode").set_value("用假设密度查看工程示例").run()
+    app.number_input(key="cardigan_example_hook").set_value(2.5).run()
+    app.button(key="cardigan_generate").click().run()
+    assert not app.exception and not app.error
+    stored = app.session_state["cardigan_design_result"]
+    assert stored["report"]["stage"] == "integrated_open_cuffs"
+    app.button(key="cardigan_prepare_pdf").click().run()
+    assert not app.exception and not app.error
+    pdf = app.session_state["cardigan_design_pdf"]
+    assert pdf["source"] == stored["source"]
+    assert pdf["data"].startswith(b"%PDF-")
+    for gauge in stored["plan"]["gauges"]:
+        assert any(f"{gauge['method']}：2.5mm；" in text for text in captured)
+    assert not any("：3mm；" in text for text in captured)
+    app.number_input(key="cardigan_example_hook").set_value(2.75).run()
+    downloads = {node.key: node for node in app.get("download_button")}
+    assert downloads["cardigan_download_pdf"].proto.disabled
+    assert app.button(key="cardigan_prepare_pdf").disabled
+    app.button(key="cardigan_generate").click().run()
+    assert not app.exception and not app.error
+    assert "cardigan_design_pdf" not in app.session_state
+    assert all(node.key != "cardigan_download_pdf" for node in app.get("download_button"))
 
 
 def test_changed_generator_version_keeps_old_view_but_disables_its_downloads(monkeypatch):
