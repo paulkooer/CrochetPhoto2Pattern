@@ -647,3 +647,96 @@ def test_declared_ring_start_does_not_excuse_other_parade_failures(tmp_path):
     assert case["parade_export"]["failures"]
     assert case["parade_export_ok"] is False and case["parade_complete"] is False
     assert not case["passed"]
+
+
+def _preview_manifest(cases, development=("dev-1",)):
+    payload = _manifest(cases)
+    payload["schema_version"] = 3
+    payload["development_work_ids"] = list(development)
+    return payload
+
+
+def test_v4_preview_labels_quantity_and_all_dominant_colors(tmp_path):
+    digest = _write_image(tmp_path / "sample.png", (10, 30, 200))
+    case = _case("sample", "sample.png", digest, ["头部"], flare=False, colors=["蓝色", "红色"])
+    case["work_id"] = "work-1"
+    case["expected"]["part_quantities"] = {"头部": 2}
+    payload = _preview_manifest([case])
+    (tmp_path / "eval_manifest.json").write_text(json.dumps(payload), encoding="utf-8")
+    report = evaluate_dataset(tmp_path, release=True,
+                              runner=lambda _: _valid_result(["头部"], ["蓝色"], flare=False))
+    scored = report["cases"][0]
+    assert scored["color_top3_match"] is True  # historical any-hit metric retained
+    assert scored["color_set_recall"] == 0.5
+    assert scored["actual_part_quantities"] == {"头部": 1}
+    assert scored["part_quantities_exact"] is False
+    readiness = report["release_readiness"]
+    assert report["report_schema_version"] == 7
+    assert readiness["policy_version"] == 4
+    assert readiness["policy_status"] == "candidate_preview_not_adopted"
+    assert not readiness["automated_passed"] and not readiness["release_approved"]
+    assert readiness["quality_metrics"]["required_part_positive_works"]["帽子"] == 0
+    assert any("custom runners" in reason for reason in readiness["blocking_reasons"])
+
+
+def test_v4_preview_blocks_shared_work_identity_across_and_within_holdout(tmp_path):
+    cases = []
+    for i in range(2):
+        name = f"{i}.png"
+        digest = _write_image(tmp_path / name, (i, 30, 200))
+        case = _case(str(i), name, digest, ["头部"], flare=False, colors=["蓝色"])
+        case["work_id"] = "dev-1"
+        case["expected"]["part_quantities"] = {"头部": 1}
+        cases.append(case)
+    (tmp_path / "eval_manifest.json").write_text(json.dumps(_preview_manifest(cases)), encoding="utf-8")
+    report = evaluate_dataset(tmp_path, release=True,
+                              runner=lambda _: _valid_result(["头部"], ["蓝色"], flare=False))
+    readiness = report["release_readiness"]
+    metrics = readiness["quality_metrics"]
+    assert metrics["unique_holdout_works"] == 1
+    assert metrics["required_part_positive_works"]["头部"] == 1
+    assert metrics["declared_work_overlap_count"] == 1
+    assert any("inventories overlap" in reason for reason in readiness["blocking_reasons"])
+    assert any("one scored holdout photo" in reason for reason in readiness["blocking_reasons"])
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda payload: payload.pop("development_work_ids"),
+    lambda payload: payload["cases"][0].pop("work_id"),
+    lambda payload: payload["cases"][0]["expected"].pop("part_quantities"),
+    lambda payload: payload["cases"][0]["expected"].update(part_quantities={"头部": True}),
+    lambda payload: payload["cases"][0]["expected"].update(part_quantities={"帽子": 1}),
+])
+def test_v4_preview_requires_explicit_work_identity_and_quantity_truth(mutation):
+    case = _case("case", "sample.png", "a" * 64, ["头部"], flare=False, colors=["蓝色"])
+    case["work_id"] = "work-1"
+    case["expected"]["part_quantities"] = {"头部": 1}
+    payload = _preview_manifest([case])
+    mutation(payload)
+    with pytest.raises(ValueError):
+        EvaluationManifest.model_validate(payload)
+
+
+def test_v4_preview_gate_has_a_satisfiable_independent_coverage_contract():
+    # Pure gate fixture, not a real-photo or production-runner claim.
+    from app.evaluation import _policy_v4_preview
+
+    cases = []
+    scored = []
+    for i in range(30):
+        parts = ["头部", "身体", "手臂", "腿部"]
+        if i < 20:
+            parts.append(("尾巴", "耳朵", "帽子", "裙子")[i // 5])
+        case = _case(str(i), f"{i}.png", f"{i:064x}", parts,
+                     flare="裙子" in parts, colors=["蓝色", "红色"])
+        case["work_id"] = f"holdout-{i}"
+        case["expected"]["part_quantities"] = dict.fromkeys(parts, 1)
+        cases.append(case)
+        scored.append({"part_quantities_exact": True, "color_set_recall": 1.0,
+                       "color_set_precision": 1.0})
+    manifest = EvaluationManifest.model_validate(_preview_manifest(cases))
+    metrics, blockers = _policy_v4_preview(manifest, scored, None)
+    assert not blockers
+    assert metrics["unique_holdout_works"] == 30
+    assert metrics["required_part_positive_works"]["帽子"] == 5
+    assert metrics["optional_part_negative_works"]["帽子"] == 25

@@ -24,7 +24,8 @@ rejected during manifest validation.
 
 The manifest must include:
 
-- `schema_version`: currently `2`. Version 1 lacks per-image rights evidence and is no
+- `schema_version`: `2` for the current release policy; candidate preview `3` is described below.
+  Version 1 lacks per-image rights evidence and is no
   longer acceptable as a G3 release record. Migration requires checking every image;
   do not infer evidence from the old dataset-level declaration.
 - `dataset`: name, version, rights basis, approved evaluation purpose, personal-data flag,
@@ -210,3 +211,38 @@ do not execute the third-party official parser.
 These metrics measure software behavior from photo to pattern. They do not prove actual
 size, yarn usage, time, or crochetability. Physical trials must independently record yarn
 lot, measured gauge, actual size, materials, active time, and manual modifications.
+
+
+## Candidate policy v4 preview (not adopted)
+
+Schema 2, policy 3 and report version 6 remain unchanged. Candidate schema 3 uses report
+version 7; its preview adds to all policy-3 blockers. It does not replace the current
+release policy or historical receipts. Validate on authorized private material and obtain
+maintainer and independent review before adoption.
+
+In addition to the schema-2 rights, scene, file and label fields, schema 3 requires:
+
+- Top-level `development_work_ids`: explicitly inventory all works used for exploration,
+  tuning or algorithm selection using stable anonymous identifiers.
+- Per-case `work_id`: use the same identity for different views, crops, transcodes and
+  reproductions of the same reference design. The scored holdout allows one photo per
+  work and must not overlap the declared development inventory.
+- `expected.part_quantities`: human-checked integer quantities (1–20) for exactly the
+  keys in `parts`. Do not fill ground truth from model output or guess hidden parts.
+- Schema-3 `dominant_colors` means up to three simultaneously present, confirmed dominant
+  colors, not alternative acceptable answers. Do not merely relabel schema-2 ground truth.
+
+Proposed extra floors: at least 30 distinct holdout works; at least five distinct
+positive works for each of the eight current part categories; at least five negative
+works each for tail, ears, hat and skirt. Exact delivered quantity match rate and mean
+dominant-color set recall must each reach 0.8; palette precision is diagnostic.
+The historical any-hit color metric remains available. Custom runners are diagnostic
+only and cannot establish default-pipeline preview readiness.
+
+Run `crochet2pattern-eval --dataset <reviewed-private-schema-3-directory> --release`.
+The result reports `policy_version=4`, `policy_status=candidate_preview_not_adopted`,
+the original v3 automatic result and additional metrics; any blocker returns 2.
+A preview pass is not an adopted G3 pass; `release_approved` remains false.
+Declared work IDs and inventories do not prove identity or near-duplicate detection:
+manual rights, label, work grouping and leakage checks remain essential. Automated
+near-duplicate detection and part-level color scoring are not implemented here.
