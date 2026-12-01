@@ -85,7 +85,8 @@ def render_cardigan_designer() -> None:
                 stitches_per_10cm=gs, rows_per_10cm=gr,
                 gauge_basis="user_entered_swatch" if mode == "填入自己的小样密度" else "hypothetical")
             request = CardiganRequest(
-                dimension_basis="user_dimensions" if dimension_basis == "用户指定目标尺寸" else "hypothetical",
+                dimension_basis=("user_dimensions" if dimension_basis == "用户指定目标尺寸"
+                                 else "hypothetical"),
                 yoke=target, method=YokeMethod(prefix="design", hook_mm=hook_mm),
                 body_length_cm=body_length, sleeve_length_cm=sleeve_length,
                 hem_width_cm=hem_width, band_width_cm=band_width, cuff_width_cm=cuff_width,
@@ -119,8 +120,10 @@ def render_cardigan_designer() -> None:
             st.info("输入或生成器版本已改变，下方保留上一份设计；重新生成后才能下载。")
         report = stored["report"]
         request_record = report["request"]
-        dimension_label = "用户指定目标" if request_record["dimension_basis"] == "user_dimensions" else "示例或假设"
-        st.caption(f"本稿目标尺寸来源：{dimension_label}；共用钩针：{request_record['method']['hook_mm']:g} mm。"
+        dimension_label = ("用户指定目标" if request_record["dimension_basis"] == "user_dimensions"
+                           else "示例或假设")
+        used_hook = request_record["method"]["hook_mm"]
+        st.caption(f"本稿目标尺寸来源：{dimension_label}；共用钩针：{used_hook:g} mm。"
                    "目标尺寸及用户提供的小样不代表本项目已完成实测。")
         if report["stage"] == "integrated_open_cuffs":
             st.write("已组合领肩、衣身、下摆、门襟扣眼及双袖；袖口尚未接合。")

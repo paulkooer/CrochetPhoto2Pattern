@@ -91,7 +91,8 @@ def test_own_swatch_hook_is_explicit_and_binds_plan_and_downloads():
     assert all(node.proto.disabled for node in app.get("download_button"))
     assert app.session_state["cardigan_design_result"] == stored
     app.button(key="cardigan_generate").click().run()
-    assert app.session_state["cardigan_design_result"]["report"]["request"]["dimension_basis"] == "user_dimensions"
+    regenerated = app.session_state["cardigan_design_result"]["report"]["request"]
+    assert regenerated["dimension_basis"] == "user_dimensions"
 
 
 def test_changed_generator_version_keeps_old_view_but_disables_its_downloads(monkeypatch):
