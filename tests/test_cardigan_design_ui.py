@@ -53,11 +53,45 @@ def test_selecting_own_swatch_does_not_relabel_the_example_numbers_as_measuremen
     app.radio(key="cardigan_gauge_mode").set_value("填入自己的小样密度").run()
     assert app.number_input(key="cardigan_sc_own_gs").value is None
     assert app.number_input(key="cardigan_hem_own_gr").value is None
+    assert app.number_input(key="cardigan_own_hook").value is None
+    assert app.button(key="cardigan_generate").disabled
+    app.number_input(key="cardigan_own_hook").set_value(2.5).run()
     app.button(key="cardigan_generate").click().run()
     assert not app.exception
     stored = app.session_state["cardigan_design_result"]
     assert stored["report"]["stage"] == "yoke_blocked" and stored["plan"] is None
     assert CHECK_SCOPE not in [node.value for node in app.caption]
+
+
+def test_own_swatch_hook_is_explicit_and_binds_plan_and_downloads():
+    app = AppTest.from_string(UI, default_timeout=30).run()
+    app.radio(key="cardigan_gauge_mode").set_value("填入自己的小样密度").run()
+    for key, value in (("cardigan_own_hook", 2.5), ("cardigan_sc_own_gs", 26.0),
+                       ("cardigan_sc_own_gr", 28.0), ("cardigan_hem_own_gs", 26.0),
+                       ("cardigan_hem_own_gr", 26.0), ("cardigan_band_own_gs", 40.0),
+                       ("cardigan_band_own_gr", 40.0), ("cardigan_cuff_own_gs", 40.0),
+                       ("cardigan_cuff_own_gr", 40.0)):
+        app.number_input(key=key).set_value(value)
+    app.run()
+    app.button(key="cardigan_generate").click().run()
+    assert not app.exception and not app.error
+    stored = app.session_state["cardigan_design_result"]
+    assert stored["report"]["stage"] == "integrated_open_cuffs"
+    request = stored["report"]["request"]
+    assert request["method"]["hook_mm"] == 2.5
+    assert request["dimension_basis"] == "hypothetical"
+    assert request["yoke"]["gauge_basis"] == "user_entered_swatch"
+    assert stored["plan"]["gauges"]
+    assert all(g["hook_mm"] == 2.5 for g in stored["plan"]["gauges"])
+    assert any("共用钩针：2.5 mm" in node.value for node in app.caption)
+    app.number_input(key="cardigan_own_hook").set_value(2.75).run()
+    assert all(node.proto.disabled for node in app.get("download_button"))
+    app.number_input(key="cardigan_own_hook").set_value(2.5).run()
+    app.radio(key="cardigan_dimension_basis").set_value("用户指定目标尺寸").run()
+    assert all(node.proto.disabled for node in app.get("download_button"))
+    assert app.session_state["cardigan_design_result"] == stored
+    app.button(key="cardigan_generate").click().run()
+    assert app.session_state["cardigan_design_result"]["report"]["request"]["dimension_basis"] == "user_dimensions"
 
 
 def test_changed_generator_version_keeps_old_view_but_disables_its_downloads(monkeypatch):

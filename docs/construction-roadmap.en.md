@@ -134,7 +134,10 @@ design assumptions. Buttonhole positions quantize to odd return rows; collisions
 insufficient width stop. Mirrored button positions require physical pinning and checking.
 
 Open **手动输入 → 开衫工艺设计（试验）** to edit targets and use unknown, hypothetical, or separately entered
-swatch gauges. Own-swatch fields start empty; example values cannot simply be relabelled as measurements.
+swatch gauges. Choose the target-dimension source independently of the gauge source. Own-swatch hook
+and gauge fields start empty; example values cannot simply be relabelled as measurements. All stages
+currently use the explicitly specified common hook; swatches made with different hook sizes are outside
+this design method. Mixed hook sizes remain unsupported.
 Changed inputs disable stale downloads. The CLI is:
 
 ```bash

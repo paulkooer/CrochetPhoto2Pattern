@@ -31,10 +31,17 @@ def render_cardigan_designer() -> None:
                                       value=7.5, step=.1, key="cardigan_body_length")
         sleeve_length = st.number_input("袖长 cm（不含袖口）", min_value=.5, max_value=30.0,
                                         value=6.4, step=.1, key="cardigan_sleeve_length")
+        dimension_basis = st.radio("目标尺寸来源", ["示例或假设尺寸", "用户指定目标尺寸"],
+                                   key="cardigan_dimension_basis")
         mode = st.radio("密度输入方式", ["肋纹密度未提供", "用假设密度查看工程示例", "填入自己的小样密度"],
                         key="cardigan_gauge_mode")
         own = mode == "填入自己的小样密度"
         with st.expander("调整密度、边宽与扣眼"):
+            hook_mm = st.number_input("全件共用钩针 mm", min_value=.5, max_value=20.0,
+                                      value=None if own else 3.0, step=.25, format="%.2f",
+                                      key="cardigan_own_hook" if own else "cardigan_example_hook")
+            st.caption("当前做法要求领肩、衣身、袖子和各处肋纹共用这支钩针。"
+                       "小样若使用不同针号，不适用本设计；示例针号和密度均非实测。")
             gs = st.number_input("普通短针 / 10cm", min_value=5.0, max_value=60.0,
                                  value=None if own else 26.0,
                                  key="cardigan_sc_own_gs" if own else "cardigan_sc_gs")
@@ -71,13 +78,15 @@ def render_cardigan_designer() -> None:
             tail = st.number_input("收线预留尾长 cm", min_value=5.0, max_value=50.0,
                                    value=15.0, step=1.0, key="cardigan_tail")
         try:
+            if hook_mm is None:
+                raise ValueError("请输入制作小样时共用的实际钩针规格。")
             target = YokeTarget(
                 neck_edge_cm=neck, body_span_cm=body, sleeve_circumference_cm=sleeve, yoke_depth_cm=depth,
                 stitches_per_10cm=gs, rows_per_10cm=gr,
                 gauge_basis="user_entered_swatch" if mode == "填入自己的小样密度" else "hypothetical")
             request = CardiganRequest(
-                dimension_basis="hypothetical" if mode != "填入自己的小样密度" else "user_dimensions",
-                yoke=target, method=YokeMethod(prefix="design", hook_mm=3.0),
+                dimension_basis="user_dimensions" if dimension_basis == "用户指定目标尺寸" else "hypothetical",
+                yoke=target, method=YokeMethod(prefix="design", hook_mm=hook_mm),
                 body_length_cm=body_length, sleeve_length_cm=sleeve_length,
                 hem_width_cm=hem_width, band_width_cm=band_width, cuff_width_cm=cuff_width,
                 hem_gauge=gauges[0], band_gauge=gauges[1], cuff_gauge=gauges[2],
@@ -87,9 +96,9 @@ def render_cardigan_designer() -> None:
             )
             engine_input = CARDIGAN_ENGINE_VERSION + request.model_dump_json()
             source = hashlib.sha256(engine_input.encode()).hexdigest()
-        except ValueError:
+        except ValueError as exc:
             request, source = None, None
-            st.error("请核对扣眼位置与设计输入，位置用递增的数字和英文逗号表示。")
+            st.error(f"请核对针号、密度、扣眼位置及设计输入：{md_safe(exc)}")
         if st.button("生成开衫工序设计", key="cardigan_generate", disabled=request is None):
             try:
                 assert request is not None
@@ -109,6 +118,10 @@ def render_cardigan_designer() -> None:
         if stale:
             st.info("输入或生成器版本已改变，下方保留上一份设计；重新生成后才能下载。")
         report = stored["report"]
+        request_record = report["request"]
+        dimension_label = "用户指定目标" if request_record["dimension_basis"] == "user_dimensions" else "示例或假设"
+        st.caption(f"本稿目标尺寸来源：{dimension_label}；共用钩针：{request_record['method']['hook_mm']:g} mm。"
+                   "目标尺寸及用户提供的小样不代表本项目已完成实测。")
         if report["stage"] == "integrated_open_cuffs":
             st.write("已组合领肩、衣身、下摆、门襟扣眼及双袖；袖口尚未接合。")
         elif report["stage"] == "integrated_cuff_seam_candidate":

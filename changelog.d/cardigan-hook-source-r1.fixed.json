@@ -1,0 +1,8 @@
+{
+  "zh": [
+    "开衫设计页明确输入全件共用钩针，用户小样不再静默套用3mm；目标尺寸来源独立选择，针号和尺寸来源变化使旧下载失效。混合针号仍未支持。"
+  ],
+  "en": [
+    "Require an explicit common hook for user-entered cardigan swatches rather than silently using 3 mm; select dimension provenance independently and invalidate downloads on input changes. Mixed hook sizes remain unsupported."
+  ]
+}
