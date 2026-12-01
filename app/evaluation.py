@@ -795,10 +795,17 @@ def _evaluation_report(
         metrics_v4, blockers_v4 = _policy_v4_preview(manifest, totals.case_reports, runner)
         readiness["policy_version"] = 4
         readiness["policy_status"] = "candidate_preview_not_adopted"
-        readiness["v3_automated_passed"] = readiness["automated_passed"]
+        readiness["v3_criteria_met"] = readiness["automated_passed"]
         readiness["quality_metrics"].update(metrics_v4)
         reasons.extend(blockers_v4)
-        readiness["automated_passed"] = not reasons
+        if not release:
+            reasons.append("v4 preview readiness requires strict evaluation")
+        readiness["preview_blocking_reasons"] = list(reasons)
+        readiness["preview_automated_passed"] = not reasons
+        # A candidate pass is experimental evidence, not an adopted release gate.
+        # Existing release consumers must remain fail-closed.
+        reasons.append("policy v4 preview has not been adopted for release evidence")
+        readiness["automated_passed"] = False
         readiness["manual_checks_required"].append(
             "work grouping, near-duplicate and development inventory review; "
             "quantity and palette truth review"
@@ -875,7 +882,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="在授权真实照片集上运行本地、可审计的质量评测",
     )
     parser.add_argument("--dataset", required=True, help="含 eval_manifest.json 的数据集目录")
-    parser.add_argument("--release", action="store_true", help="检查发布所需样本、覆盖、标签和固定质量下限")
+    strict_mode = parser.add_mutually_exclusive_group()
+    strict_mode.add_argument("--release", action="store_true", help="检查现行发布策略的严格门槛")
+    strict_mode.add_argument("--preview-v4", action="store_true",
+                             help="严格评测候选策略v4，不作为发布通过证据")
     parser.add_argument("--out", help="JSON 报告路径；省略时输出到 stdout")
     parser.add_argument(
         "--allow-fail",
@@ -888,7 +898,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        report = evaluate_dataset(args.dataset, release=args.release)
+        report = evaluate_dataset(args.dataset, release=args.release or args.preview_v4)
+        if args.preview_v4 and (
+            report["release_readiness"].get("policy_status") != "candidate_preview_not_adopted"
+        ):
+            raise EvaluationDatasetError("--preview-v4 requires a schema_version 3 manifest")
     except EvaluationDatasetError as exc:
         print(f"评测数据集无效: {exc}", file=sys.stderr)
         return 1
@@ -907,6 +921,11 @@ def main(argv: list[str] | None = None) -> int:
         f"· pass_rate={summary['case_pass_rate']} · passed={summary['passed']}",
         file=sys.stderr,
     )
+    if args.preview_v4:
+        readiness = report["release_readiness"]
+        print(f"候选策略v4预览检查: {readiness['preview_automated_passed']} · "
+              f"{'; '.join(readiness['preview_blocking_reasons'])}；不作为发布证据", file=sys.stderr)
+        return 0 if readiness["preview_automated_passed"] else 2
     if args.release:
         readiness = report["release_readiness"]
         print(f"发布自动检查: {readiness['automated_passed']} · "

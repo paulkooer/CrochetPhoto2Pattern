@@ -675,6 +675,7 @@ def test_v4_preview_labels_quantity_and_all_dominant_colors(tmp_path):
     assert readiness["policy_version"] == 4
     assert readiness["policy_status"] == "candidate_preview_not_adopted"
     assert not readiness["automated_passed"] and not readiness["release_approved"]
+    assert not readiness["preview_automated_passed"]
     assert readiness["quality_metrics"]["required_part_positive_works"]["帽子"] == 0
     assert any("custom runners" in reason for reason in readiness["blocking_reasons"])
 
@@ -719,24 +720,66 @@ def test_v4_preview_requires_explicit_work_identity_and_quantity_truth(mutation)
 
 def test_v4_preview_gate_has_a_satisfiable_independent_coverage_contract():
     # Pure gate fixture, not a real-photo or production-runner claim.
-    from app.evaluation import _policy_v4_preview
+    import app.evaluation as evaluation
 
     cases = []
     scored = []
+    tags = ["full-body", "half-body", "occluded", "plain-background", "complex-background", "low-contrast"]
     for i in range(30):
         parts = ["头部", "身体", "手臂", "腿部"]
         if i < 20:
             parts.append(("尾巴", "耳朵", "帽子", "裙子")[i // 5])
         case = _case(str(i), f"{i}.png", f"{i:064x}", parts,
-                     flare="裙子" in parts, colors=["蓝色", "红色"])
+                     flare="裙子" in parts, colors=["蓝色", "红色"], tags=[tags[i % 6]])
         case["work_id"] = f"holdout-{i}"
         case["expected"]["part_quantities"] = dict.fromkeys(parts, 1)
         cases.append(case)
         scored.append({"part_quantities_exact": True, "color_set_recall": 1.0,
-                       "color_set_precision": 1.0})
+                       "color_set_precision": 1.0, "expected_parts": parts, "actual_parts": parts,
+                       "parts_exact": True, "part_recall": 1.0, "delivery_consistent": True,
+                       "expected_flare": "裙子" in parts, "flare_match": True, "color_top3_match": True,
+                       "pattern_valid": True, "crochetable": True, "parade_export_ok": True,
+                       "review_hints": dict.fromkeys(("耳朵", "裙子", "尾巴"))})
     manifest = EvaluationManifest.model_validate(_preview_manifest(cases))
-    metrics, blockers = _policy_v4_preview(manifest, scored, None)
+    metrics, blockers = evaluation._policy_v4_preview(manifest, scored, None)
     assert not blockers
     assert metrics["unique_holdout_works"] == 30
     assert metrics["required_part_positive_works"]["帽子"] == 5
     assert metrics["optional_part_negative_works"]["帽子"] == 25
+    totals = evaluation._EvaluationTotals(case_reports=scored, part_f1_values=[1.0] * 30,
+                                          flare_matches=[1.0] * 30, color_matches=[1.0] * 30,
+                                          pattern_valid_values=[1.0] * 30, crochetable_values=[1.0] * 30,
+                                          parade_export_values=[1.0] * 30, case_pass_values=[1.0] * 30,
+                                          tag_counts=dict.fromkeys(tags, 5))
+    report = evaluation._evaluation_report(
+        manifest, evaluation.EvaluationThresholds(min_cases=30), totals, None, True)
+    readiness = report["release_readiness"]
+    assert readiness["v3_criteria_met"] and readiness["preview_automated_passed"]
+    assert readiness["preview_blocking_reasons"] == []
+    assert not readiness["automated_passed"] and not readiness["release_approved"]
+    assert readiness["blocking_reasons"] == ["policy v4 preview has not been adopted for release evidence"]
+    non_strict = evaluation._evaluation_report(manifest, manifest.thresholds, totals, None, False)
+    assert not non_strict["release_readiness"]["preview_automated_passed"]
+
+
+@pytest.mark.parametrize("preview_passed", [True, False])
+def test_v4_preview_cli_cannot_signal_a_formal_release_pass(monkeypatch, preview_passed):
+    def evaluate(_path, *, release=False):
+        assert release
+        return {"summary": {"cases": 30, "macro_part_f1": 1.0, "case_pass_rate": 1.0, "passed": True},
+                "release_readiness": {"policy_status": "candidate_preview_not_adopted",
+                                      "automated_passed": False, "release_approved": False,
+                                      "preview_automated_passed": preview_passed,
+                                      "preview_blocking_reasons": [] if preview_passed else ["quantity"],
+                                      "blocking_reasons": ["preview not adopted"]}}
+
+    monkeypatch.setattr("app.evaluation.evaluate_dataset", evaluate)
+    assert main(["--dataset", "unused", "--release", "--allow-fail"]) == 2
+    assert main(["--dataset", "unused", "--preview-v4", "--allow-fail"]) == (0 if preview_passed else 2)
+
+
+def test_preview_mode_rejects_schema_two_report(monkeypatch):
+    monkeypatch.setattr("app.evaluation.evaluate_dataset", lambda *_args, **_kwargs: {
+        "release_readiness": {"policy_version": 3, "automated_passed": True},
+    })
+    assert main(["--dataset", "unused", "--preview-v4"]) == 1

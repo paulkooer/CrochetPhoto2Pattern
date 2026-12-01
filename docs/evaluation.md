@@ -194,8 +194,10 @@ uv run pytest -q tests/test_eval_real.py
 至少 0.8；主色集合平均召回率至少 0.8，精确率另报供诊断。保留原任意主色命中指标以便
 比较。自定义运行器的 v4 预览报告不得作为默认管线验收证据。
 
-使用 `crochet2pattern-eval --dataset <已核对的schema-3私有目录> --release` 得到
-`policy_version=4`、`policy_status=candidate_preview_not_adopted`，以及原 v3 自动结论
-和新增指标；未达任一门槛返回 2。通过预览不等于正式 G3 通过，`release_approved`
-仍为 false。作品身份与开发清单是声明，不是视觉去重证明，仍须人工检查近重复、
+使用 `crochet2pattern-eval --dataset <已核对的schema-3私有目录> --preview-v4` 严格评测候选策略。
+报告包含 `policy_version=4`、`policy_status=candidate_preview_not_adopted`、
+`v3_criteria_met` 和新增指标；仅 `preview_automated_passed=true` 时此预览命令返回 0，
+不满足候选门槛时返回 2，不能用 `--allow-fail` 绕过。schema 3 的正式 `automated_passed`
+及 `release_approved` 始终为 false，故 `--release` 和现有真实照片发布测试不能将预览通过
+误作正式 G3 通过。作品身份与开发清单是声明，不是视觉去重证明，仍须人工检查近重复、
 开发/验证隔离、权利证据与标签；本实现未自动检测近重复或评估部件级配色。

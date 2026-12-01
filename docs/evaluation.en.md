@@ -239,10 +239,13 @@ dominant-color set recall must each reach 0.8; palette precision is diagnostic.
 The historical any-hit color metric remains available. Custom runners are diagnostic
 only and cannot establish default-pipeline preview readiness.
 
-Run `crochet2pattern-eval --dataset <reviewed-private-schema-3-directory> --release`.
-The result reports `policy_version=4`, `policy_status=candidate_preview_not_adopted`,
-the original v3 automatic result and additional metrics; any blocker returns 2.
-A preview pass is not an adopted G3 pass; `release_approved` remains false.
+Run `crochet2pattern-eval --dataset <reviewed-private-schema-3-directory> --preview-v4`
+for the strict candidate evaluation. The report includes `policy_version=4`,
+`policy_status=candidate_preview_not_adopted`, `v3_criteria_met` and additional metrics.
+The preview command returns 0 only if `preview_automated_passed=true`; otherwise it
+returns 2 and `--allow-fail` cannot bypass the gate. For schema 3, formal
+`automated_passed` and `release_approved` always remain false, so `--release` and the
+existing real-photo release test cannot mistake a preview pass for an adopted G3 pass.
 Declared work IDs and inventories do not prove identity or near-duplicate detection:
 manual rights, label, work grouping and leakage checks remain essential. Automated
 near-duplicate detection and part-level color scoring are not implemented here.
