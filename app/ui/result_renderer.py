@@ -12,6 +12,7 @@ import streamlit as st
 
 from app.schemas import ResultData
 from app.services.workspace import workspace
+from app.ui.language import t
 from app.ui.result_analysis import (
     _confidence_text,
     _ratio_text,
@@ -63,8 +64,8 @@ def render_results(result: ResultData, slot: str) -> None:
 
     st.divider()
     st.markdown(
-        "<p class='sheet-note'>下面是这份图解：先核对比例与结构，"
-        "再按部件逐圈勾选进度；需要时局部修正，并下载备份。</p>",
+        t("<p class='sheet-note'>下面是这份图解：先核对比例与结构，"
+          "再按部件逐圈勾选进度；需要时局部修正，并下载备份。</p>"),
         unsafe_allow_html=True,
     )
     if notice := workspace(result, slot, st.session_state)["recovery_notice"]:
@@ -74,7 +75,7 @@ def render_results(result: ResultData, slot: str) -> None:
     try:
         require_aligned_copy_colors(result)
     except ValueError as exc:
-        st.warning(f"逐份配色待修正：{md_safe(exc)}。修正前请保留原备份。")
+        st.warning(t("逐份配色待修正：{error}。修正前请保留原备份。", error=md_safe(exc)))
 
     render_analysis(result)
     render_structure(result)

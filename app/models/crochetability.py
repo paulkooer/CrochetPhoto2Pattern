@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
 
+from app.i18n import DEFAULT_LANGUAGE, part_label, translate
+
 from .crochet_params import PatternGenerationError
 from .gauge import PRESETS, Gauge
 from .parts import _ONE_PIECE_NAME, one_piece_neck_index
@@ -74,9 +76,36 @@ def widest_rounds(params: Mapping[str, Any]) -> list[tuple[str, int]]:
     return peaks
 
 
+def _finding_message(name: str, level: Level, peak: int, lang: str) -> str:
+    label = part_label(name, lang)
+    if name in _CORE_REASONS:
+        label = translate(_LABELS[name], lang) if name in _LABELS else label
+        if level == "block":
+            return translate("{label}最宽一圈只有 {peak} 针，低于 {minimum} 针下限，{reason}", lang,
+                             label=label, peak=peak, minimum=MIN_CORE_STITCHES,
+                             reason=translate(_CORE_REASONS[name], lang))
+        return translate("{label}最宽一圈只有 {peak} 针，少于真实图解常见的 {usual} 针，"
+                         "成品会很小，建议先钩小样核对", lang,
+                         label=label, peak=peak, usual=RECOMMENDED_CORE_STITCHES)
+    if name in _SLIM_PARTS:
+        return translate("{label}是 {peak} 针细管，起针后基本不加针直钩，适合细长部件", lang,
+                         label=label, peak=peak)
+    return translate("{label}只有 {peak} 针，是约两圈的小凸起", lang, label=label, peak=peak)
+
+
+def finding_text(finding: CrochetabilityFinding, lang: str) -> str:
+    """The finding in ``lang``; ``finding.message`` always holds the Chinese text."""
+    return _finding_message(finding.part, finding.level, finding.peak_stitches, lang)
+
+
 def crochetability_findings(params: Mapping[str, Any]) -> list[CrochetabilityFinding]:
     """逐部件检查最宽一圈；自定义或未知部件不作推断。"""
     findings: list[CrochetabilityFinding] = []
+
+    def add(name: str, level: Level, peak: int) -> None:
+        findings.append(CrochetabilityFinding(
+            name, level, peak, _finding_message(name, level, peak, DEFAULT_LANGUAGE)))
+
     for part in params.get("parts") or []:
         if not isinstance(part, Mapping):
             continue
@@ -84,23 +113,13 @@ def crochetability_findings(params: Mapping[str, Any]) -> list[CrochetabilityFin
         peak = _core_peak(part)
         if peak is None:
             continue
-        label = _LABELS.get(name, name)
         if name in _CORE_REASONS:
             if peak < MIN_CORE_STITCHES:
-                findings.append(CrochetabilityFinding(
-                    name, "block", peak,
-                    f"{label}最宽一圈只有 {peak} 针，低于 {MIN_CORE_STITCHES} 针下限，{_CORE_REASONS[name]}"))
+                add(name, "block", peak)
             elif peak < RECOMMENDED_CORE_STITCHES:
-                findings.append(CrochetabilityFinding(
-                    name, "warn", peak,
-                    f"{label}最宽一圈只有 {peak} 针，少于真实图解常见的 {RECOMMENDED_CORE_STITCHES} 针，"
-                    "成品会很小，建议先钩小样核对"))
-        elif name in _SLIM_PARTS and peak <= 6:
-            findings.append(CrochetabilityFinding(
-                name, "note", peak, f"{name}是 {peak} 针细管，起针后基本不加针直钩，适合细长部件"))
-        elif name == "耳朵" and peak <= 6:
-            findings.append(CrochetabilityFinding(
-                name, "note", peak, f"耳朵只有 {peak} 针，是约两圈的小凸起"))
+                add(name, "warn", peak)
+        elif (name in _SLIM_PARTS or name == "耳朵") and peak <= 6:
+            add(name, "note", peak)
     return findings
 
 

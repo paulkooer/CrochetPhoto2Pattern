@@ -10,9 +10,10 @@ from app.models.gauge import gauge_for_part, gauge_from_result, has_independent_
 from app.models.stitches import PLACEMENT_GUIDANCE, ROUND_WORKING_GUIDANCE, STITCH_LEGEND_ZH
 from app.schemas import PartData, ResultData, RoundData
 from app.ui.design_system import section_heading
+from app.ui.language import color_label, current_language, part_label, part_options, t
 from app.ui.result_analysis import _yarn_chip_html, md_safe
 from app.ui.result_structure import _SHAPE_LABELS
-from app.utils.color_labels import display_color_name, display_generated_color_note
+from app.utils.color_labels import display_generated_color_note
 
 
 def _live_record(result: ResultData, slot: str) -> dict[str, bool]:
@@ -61,9 +62,10 @@ def _render_paged_progress(result: ResultData, slot: str) -> None:
     rid = result.get("result_id") or slot
     parts = result["params"]["parts"]
     completed = _live_record(result, slot)
-    st.caption("圈次较多，按部件分页显示；切换页面会保留进度。全部完成/重置仅作用于所选部件。")
-    index = st.selectbox("进度部件", range(len(parts)),
-                         format_func=lambda i: parts[i]["name"], key=f"progress_part_{rid}")
+    st.caption(t("圈次较多，按部件分页显示；切换页面会保留进度。全部完成/重置仅作用于所选部件。"))
+    label_part = part_options()
+    index = st.selectbox(t("进度部件"), range(len(parts)),
+                         format_func=lambda i: label_part(parts[i]["name"]), key=f"progress_part_{rid}")
     part = parts[index]
     entries = [(identity, key) for identity, key, _ in progress_entries(result, slot, part_index=index)]
 
@@ -72,37 +74,42 @@ def _render_paged_progress(result: ResultData, slot: str) -> None:
 
     done = sum(bool(completed.get(identity)) for identity, _ in entries)
     st.progress(done / len(entries) if entries else 0,
-                text=f"{md_safe(part['name'])}：已完成 {done}/{len(entries)} 圈次")
+                text=t("{name}：已完成 {done}/{total} 圈次",
+                       name=md_safe(part_label(part['name'])), done=done, total=len(entries)))
     with st.container(horizontal=True):
-        st.button("重置进度", key=f"clear_{rid}_{part['name']}",
+        st.button(t("重置进度"), key=f"clear_{rid}_{part['name']}",
                   on_click=set_completed, args=(False,))
-        st.button("全部完成", key=f"all_{rid}_{part['name']}",
+        st.button(t("全部完成"), key=f"all_{rid}_{part['name']}",
                   on_click=set_completed, args=(True,))
     pages = max(1, (len(entries) + PROGRESS_PAGE_SIZE - 1) // PROGRESS_PAGE_SIZE)
     next_offset = next((i for i, (identity, _) in enumerate(entries) if not completed.get(identity)), None)
     if next_offset is not None:
         next_copy, next_row = divmod(next_offset, len(part["rounds"]))
-        st.caption(f"下一未完成圈：第 {next_copy + 1} 个 {md_safe(part['name'])} · "
-                   f"第 {part['rounds'][next_row]['row']} 圈")
+        st.caption(t("下一未完成圈：第 {copy} 个 {name} · "
+                     "第 {row} 圈",
+                     copy=next_copy + 1, name=md_safe(part_label(part['name'])),
+                     row=part['rounds'][next_row]['row']))
     else:
-        st.caption("此部件的所有实体圈次均已完成。")
+        st.caption(t("此部件的所有实体圈次均已完成。"))
 
     def go_to_next() -> None:
         if next_offset is not None:
             st.session_state[f"progress_page_{rid}_{index}"] = next_offset // PROGRESS_PAGE_SIZE
 
-    st.button("▶ 前往下一未完成圈", key=f"progress_next_{rid}_{index}",
+    st.button(t("▶ 前往下一未完成圈"), key=f"progress_next_{rid}_{index}",
               disabled=next_offset is None, on_click=go_to_next)
-    page = st.selectbox("进度页", range(pages), format_func=lambda n: f"{n + 1} / {pages}",
+    page = st.selectbox(t("进度页"), range(pages), format_func=lambda n: f"{n + 1} / {pages}",
                         key=f"progress_page_{rid}_{index}")
     for offset in range(page * PROGRESS_PAGE_SIZE, min((page + 1) * PROGRESS_PAGE_SIZE, len(entries))):
         identity, key = entries[offset]
         copy, row = divmod(offset, len(part["rounds"]))
         rd = part["rounds"][row]
         shown_notes = display_generated_color_note(rd.get("notes") or "", rd.get("auto_color_note"))
-        _round_checkbox(f"第 {copy + 1} 个 · 第 {rd['row']} 圈 · {rd['stitches']} 针　"
-                        f"{md_safe(display_color_name(rd.get('color') or ''))}　"
-                        f"{md_safe(shown_notes)}",
+        _round_checkbox(t("第 {copy} 个 · 第 {row} 圈 · {stitches} 针　"
+                          "{color}　"
+                          "{notes}",
+                          copy=copy + 1, row=rd['row'], stitches=rd['stitches'],
+                          color=md_safe(color_label(rd.get('color') or '')), notes=md_safe(shown_notes)),
                         result, slot, identity, key, completed)
 
 
@@ -133,25 +140,29 @@ def _render_part_progress(
     n_done = sum(bool(completed.get(identity)) for identity, _ in entries)
     physical_rounds = n_rounds * quantity
     pct = int(n_done / physical_rounds * 100) if physical_rounds else 0
-    quantity_label = f" × {quantity} 个" if quantity > 1 else ""
-    rounds_label = (f"{n_rounds} 圈/个，共 {physical_rounds} 圈次"
-                    if quantity > 1 else f"{n_rounds} 圈")
+    quantity_label = t(" × {quantity} 个", quantity=quantity) if quantity > 1 else ""
+    rounds_label = (t("{per_piece} 圈/个，共 {total} 圈次", per_piece=n_rounds, total=physical_rounds)
+                    if quantity > 1 else t("{per_piece} 圈", per_piece=n_rounds))
     # 标签必须稳定：st.expander 没有 key，元素 id 由标签派生。带实时完成数的
     # 标签会在每次勾选（fragment 重跑）后让面板重新挂载为折叠态——"边钩边勾选"
     # 每勾一圈就得重新展开（浏览器实测）。完成数由面板内的进度条承载。
-    label_exp = f"{md_safe(part_data['name'])}{quantity_label}（{rounds_label}）"
+    label_exp = t("{name}{quantity}（{rounds}）",
+                  name=md_safe(part_label(part_data['name'])), quantity=quantity_label,
+                  rounds=rounds_label)
     with st.expander(label_exp):
         shape = part_data.get("type")
-        shape_text = _SHAPE_LABELS.get(shape, shape) if isinstance(shape, str) else "—"
-        st.write(f"**形状**: {md_safe(shape_text)} | "
-                 f"**颜色**: {md_safe(display_color_name(part_data['color']))}")
+        shape_text = t(_SHAPE_LABELS.get(shape, shape)) if isinstance(shape, str) else "—"
+        st.write(t("**形状**: {shape} | "
+                   "**颜色**: {color}",
+                   shape=md_safe(shape_text), color=md_safe(color_label(part_data['color']))))
         if caption := part_gauge_text(part_data, gauge_from_result(result)):
             st.caption(caption)
         if quantity > 1:
-            st.info(f"此圈序需制作 {quantity} 份相同部件；总针数、材料和工时已按 {quantity} 份计算。")
+            st.info(t("此圈序需制作 {quantity} 份相同部件；总针数、材料和工时已按 {quantity} 份计算。",
+                      quantity=quantity))
         # T8：环形圈数图（球/一体件的顶视图；勾选列表上方的直观总览）
         if part_data.get("type") in ("sphere", "onepiece"):
-            with st.expander("顶视图（环形圈数图）", expanded=False):
+            with st.expander(t("顶视图（环形圈数图）"), expanded=False):
                 try:
                     from app.models.ring_chart import (
                         render_ring_svg,
@@ -170,41 +181,46 @@ def _render_part_progress(
                         unsafe_allow_html=True)
                     _strip = render_symbol_strip(part, displays=_displays)
                     if _strip:
-                        st.markdown("**逐圈符号条**（×=短针，V=加针，A=减针，W=一放三，M=三并一；F/B=前/后半针）")
-                        st.caption("可识别操作式按原顺序显示；只有总针数时为均匀分布示意，文字错位提示需另行核对。")
+                        st.markdown(t("**逐圈符号条**（×=短针，V=加针，A=减针，W=一放三，M=三并一；F/B=前/后半针）"))
+                        st.caption(t("可识别操作式按原顺序显示；只有总针数时为均匀分布示意，文字错位提示需另行核对。"))
                         st.markdown(html_box(_strip, min(
                             30 + 16 * min(len(part.get("rounds", [])), 24)
                             + 10, 560), scroll=True), unsafe_allow_html=True)
                 except Exception as e:  # 可视化失败不影响主流程
-                    st.caption(f"顶视图不可用: {md_safe(e)}")
+                    st.caption(t("顶视图不可用: {error}", error=md_safe(e)))
         if part_data.get("notes"):
             shown_notes = display_generated_color_note(
                 part_data["notes"], part_data.get("auto_color_summary"))
             st.info(md_safe(shown_notes))
         st.progress(
-            pct, text=f"钩织进度 {pct}%  ({n_done}/{physical_rounds} 圈次)")
-        st.markdown("**逐圈进度**：勾选已完成的圈")
+            pct, text=t("钩织进度 {pct}%  ({done}/{total} 圈次)",
+                        pct=pct, done=n_done, total=physical_rounds))
+        st.markdown(t("**逐圈进度**：勾选已完成的圈"))
         # Two content-width buttons side by side; st.columns(2) spread them half a panel apart.
         with st.container(horizontal=True):
-            st.button("重置进度", key=f"clear_{part_key}",
+            st.button(t("重置进度"), key=f"clear_{part_key}",
                       on_click=set_completed, args=(False,))
-            st.button("全部完成", key=f"all_{part_key}",
+            st.button(t("全部完成"), key=f"all_{part_key}",
                       on_click=set_completed, args=(True,))
         for copy, copy_entries in enumerate(entries_by_copy, 1):
             if quantity > 1:
-                st.markdown(f"**第 {copy} 个 {md_safe(part_data['name'])}**")
+                st.markdown(t("**第 {copy} 个 {name}**",
+                              copy=copy, name=md_safe(part_label(part_data['name']))))
             for i, (rd, (identity, key)) in enumerate(zip(rounds_list, copy_entries, strict=True)):
                 inc_str = f"+{rd['increase']}" if rd.get("increase") else ""
                 dec_str = f"-{rd['decrease']}" if rd.get("decrease") else ""
-                change = f"（{inc_str}{dec_str}）" if (inc_str or dec_str) else ""
+                change = t("（{inc_str}{dec_str}）",
+                           inc_str=inc_str, dec_str=dec_str) if (inc_str or dec_str) else ""
                 # notes/color 为模型或 JSON 编辑器可写字段；checkbox 标签会
                 # 渲染 Markdown，先经 md_safe 再拼进标签
                 shown_notes = display_generated_color_note(rd.get("notes"), rd.get("auto_color_note"))
                 notes_str = f"　{md_safe(shown_notes)}" if rd.get("notes") else ""
-                color_str = f"　{md_safe(display_color_name(rd['color']))}" if rd.get("color") else ""
-                lbl = (f"**第 {rd.get('row', i + 1)} 圈**　"
-                       f"{rd.get('stitches', '?')} 针"
-                       f"{change}{color_str}{notes_str}")
+                color_str = f"　{md_safe(color_label(rd['color']))}" if rd.get("color") else ""
+                lbl = (t("**第 {row} 圈**　"
+                         "{stitches} 针"
+                         "{change}{color}{notes}",
+                         row=rd.get('row', i + 1), stitches=rd.get('stitches', '?'), change=change,
+                         color=color_str, notes=notes_str))
                 _round_checkbox(lbl, result, slot, identity, key, completed)
 
 
@@ -214,7 +230,7 @@ def render_pattern(result: ResultData, slot: str) -> dict[str, Any]:
     params = result["params"]
     result_key = result.get("result_id") or slot
     # Section 3: Crochet Pattern  (with round progress tracking)
-    section_heading(3, "钩织参数")
+    section_heading(3, t("钩织参数"))
     physical_parts = sum(
         max(1, int(part.get("quantity", 1)))
         for part in params.get("parts", []))
@@ -223,7 +239,7 @@ def render_pattern(result: ResultData, slot: str) -> dict[str, Any]:
     # correctness checking；此前只有测试层知道）
     from app.models.validator import validate_pattern
     _v = validate_pattern(params)
-    shaping_label = "默认密度" if _v["ok"] and has_independent_gauge(params) else "当前密度"
+    shaping_label = t("默认密度") if _v["ok"] and has_independent_gauge(params) else t("当前密度")
     from app.models.stitches import (
         glossary_table_markdown,
         symbol_strip_html,
@@ -231,55 +247,58 @@ def render_pattern(result: ResultData, slot: str) -> dict[str, Any]:
 
     # 2026-11-05 信息架构：针法图例/钩法/针位/工时/塑形说明收进「针法速查」，
     # 正文只留三个指标、自检徽章、材料与圈序。
-    with st.expander("针法速查（五体系对照 · 含突尼斯针族）", expanded=False):
-        st.caption(STITCH_LEGEND_ZH)
-        st.caption(ROUND_WORKING_GUIDANCE)
-        st.caption(PLACEMENT_GUIDANCE)
+    with st.expander(t("针法速查（五体系对照 · 含突尼斯针族）"), expanded=False):
+        st.caption(t(STITCH_LEGEND_ZH))
+        st.caption(t(ROUND_WORKING_GUIDANCE))
+        st.caption(t(PLACEMENT_GUIDANCE))
         st.caption(
-            "工时为未校准的基础估算，仅计针数与每圈固定开销；"
-            "不含缝合、填充、换色、刺绣、返工和休息，完整项目通常会更久。"
+            t("工时为未校准的基础估算，仅计针数与每圈固定开销；"
+              "不含缝合、填充、换色、刺绣、返工和休息，完整项目通常会更久。")
         )
         st.caption(
-            f"塑形口径：{shaping_label}的连续几何变化率约 "
-            f"{_v['shaping_continuous_delta']:.2f} 针/圈，按六等分针法向上量化为 "
-            f"±{_v['max_stitch_change']} 针；较平缓轮廓仍可使用 6 针步长。")
+            t("塑形口径：{basis}的连续几何变化率约 "
+              "{delta:.2f} 针/圈，按六等分针法向上量化为 "
+              "±{max_change} 针；较平缓轮廓仍可使用 6 针步长。",
+              basis=shaping_label, delta=_v['shaping_continuous_delta'],
+              max_change=_v['max_stitch_change']))
         # 符号条走 markdown 通道（st.html 的净化器剥整个 <svg>，实测 1.60）
         st.markdown(symbol_strip_html(), unsafe_allow_html=True)
         st.markdown(glossary_table_markdown())
     summary_a, summary_b, summary_c = st.columns(3)
     with summary_a:
-        st.metric("实体部件", f"{physical_parts} 个")
+        st.metric(t("实体部件"), t("{count} 个", count=physical_parts))
     with summary_b:
-        st.metric("总针数", f"{int(params.get('total_stitches') or 0):,} 针")
+        st.metric(t("总针数"), t("{count:,} 针", count=int(params.get('total_stitches') or 0)))
     with summary_c:
-        time_label = (f"{estimated_minutes / 60:.1f} 小时"
-                      if estimated_minutes >= 60 else f"{estimated_minutes} 分钟")
+        time_label = (t("{hours:.1f} 小时", hours=estimated_minutes / 60)
+                      if estimated_minutes >= 60 else t("{minutes} 分钟", minutes=estimated_minutes))
         st.metric(
-            "基础操作估时",
+            t("基础操作估时"),
             time_label,
-            help="低置信度经验模型：只按针数和实体圈次计算。",
+            help=t("低置信度经验模型：只按针数和实体圈次计算。"),
         )
     if _v["ok"]:
         st.success(
-            f"✅ 针数代数与相邻圈跳变检查通过（已检查 {_v['checked']} 圈）")
-        st.caption("自检覆盖针数代数及可识别操作式的消耗、产出与加减针；自定义工艺说明仍需人工复核。"
-                   "已声明的预留半针连接也会核对圈号、针数及挑针范围；其他连接和实际成形仍需试钩确认。")
+            t("✅ 针数代数与相邻圈跳变检查通过（已检查 {count} 圈）", count=_v['checked']))
+        st.caption(t("自检覆盖针数代数及可识别操作式的消耗、产出与加减针；自定义工艺说明仍需人工复核。"
+                     "已声明的预留半针连接也会核对圈号、针数及挑针范围；其他连接和实际成形仍需试钩确认。"))
     else:
-        st.warning("⚠️ 图解自检发现问题（可在局部修正中修复）：\n"
+        st.warning(t("⚠️ 图解自检发现问题（可在局部修正中修复）：\n")
                    + "\n".join(md_safe(issue) for issue in _v["issues"]))
     if _v.get("notes"):
-        st.caption("ℹ️ " + "；".join(md_safe(n) for n in _v["notes"]))
+        st.caption("ℹ️ " + t("；").join(md_safe(n) for n in _v["notes"]))
     # 已有图解（导入、编辑或重算）只提示；首次生成时的阻断见 app/models/crochetability.py
-    from app.models.crochetability import crochetability_findings
+    from app.models.crochetability import crochetability_findings, finding_text
+    language = current_language()
     _crochetability = crochetability_findings(params)
     if _concerns := [f for f in _crochetability if f.level != "note"]:
-        st.warning("⚠️ 可钩性提示：" + "；".join(md_safe(f.message) for f in _concerns)
-                   + "。可在「局部修正 → 快速调整尺寸」增大尺寸后重新生成。")
+        st.warning(t("⚠️ 可钩性提示：") + t("；").join(md_safe(finding_text(f, language)) for f in _concerns)
+                   + t("。可在「局部修正 → 快速调整尺寸」增大尺寸后重新生成。"))
     if _small := [f for f in _crochetability if f.level == "note"]:
-        st.caption("ℹ️ " + "；".join(md_safe(f.message) for f in _small) + "。")
+        st.caption("ℹ️ " + t("；").join(md_safe(finding_text(f, language)) for f in _small) + t("。"))
 
-    st.write("**所需材料**:")
-    st.caption("克重/米数为估算值（请以实际线标为准）；品牌色号仅收录已核实条目")
+    st.write(t("**所需材料**:"))
+    st.caption(t("克重/米数为估算值（请以实际线标为准）；品牌色号仅收录已核实条目"))
     from app.models.materials import material_summary_text
     if summary := material_summary_text(params):
         st.caption(md_safe(summary))

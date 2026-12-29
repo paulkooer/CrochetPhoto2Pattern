@@ -9,6 +9,7 @@ import streamlit as st
 
 from app.models.gauge import gauge_from_ui
 from app.models.orchestrator import PipelineOrchestrator
+from app.ui.language import option_labels, t
 from app.ui.result_renderer import md_safe, purge_result_state, render_results
 from app.ui.uploads import load_uploaded_image_cached
 
@@ -34,42 +35,43 @@ def _build_orchestrator() -> PipelineOrchestrator:
 
 
 def render_tab_photo() -> None:
-    st.subheader("从照片开始创作")
+    st.subheader(t("从照片开始创作"))
     st.markdown(
-        "<p class='sheet-note'>上传一张轮廓清晰的正面照片，"
-        "我们会整理人物比例、结构与逐圈针法。</p>",
+        t("<p class='sheet-note'>上传一张轮廓清晰的正面照片，"
+          "我们会整理人物比例、结构与逐圈针法。</p>"),
         unsafe_allow_html=True,
     )
     col_upload, col_preview = st.columns([1, 1])
 
     with col_upload:
         uploaded_file = st.file_uploader(
-            "上传照片（正面为主）", type=["jpg", "jpeg", "png"],
-            help="建议上传正面清晰照片（JPG/PNG，20MB 以内）",
+            t("上传照片（正面为主）"), type=["jpg", "jpeg", "png"],
+            help=t("建议上传正面清晰照片（JPG/PNG，20MB 以内）"),
             key="photo_uploader",
         )
         target_height = st.slider(
-            "目标成品高度 (cm)", 10.0, 60.0, 18.0, 0.5,
+            t("目标成品高度 (cm)"), 10.0, 60.0, 18.0, 0.5,
             key="photo_target_height",
-            help="单张照片无法测出真实厘米尺寸；系统按确认页选择的头身比例风格换算照片比例，"
-                 "再按这个目标高度生成图解。",
+            help=t("单张照片无法测出真实厘米尺寸；系统按确认页选择的头身比例风格换算照片比例，"
+                   "再按这个目标高度生成图解。"),
         )
-        st.caption("📏 照片只用于估算相对比例，绝对尺寸由上面的目标高度决定。")
-        st.caption("🔒 上传的照片会传到运行此应用的主机；只有在自己电脑部署时才是本机处理。"
-                   "照片通过本地算法处理，不调用云端视觉模型。"
-                   "历史记录默认关闭，启用后保存于部署主机的磁盘。")
+        st.caption(t("📏 照片只用于估算相对比例，绝对尺寸由上面的目标高度决定。"))
+        st.caption(t("🔒 上传的照片会传到运行此应用的主机；只有在自己电脑部署时才是本机处理。"
+                     "照片通过本地算法处理，不调用云端视觉模型。"
+                     "历史记录默认关闭，启用后保存于部署主机的磁盘。"))
 
         mode_options = ["本地视觉估算（推荐）", "Mock 演示数据"]
-        mode_help = ("本地估算：轮廓与头部候选框推算比例，部件需人工确认；"
-                     "Mock：固定演示数据，配色来自照片。")
+        mode_help = (t("本地估算：轮廓与头部候选框推算比例，部件需人工确认；"
+                       "Mock：固定演示数据，配色来自照片。"))
         # 清理升级前的 AI 模式残留值，
         # 让 radio 确定性回到默认（不依赖 Streamlit 的隐式重置行为）
         if st.session_state.get("vision_mode") not in mode_options:
             st.session_state.pop("vision_mode", None)
         mode = st.radio(
-            "解析模式",
+            t("解析模式"),
             mode_options,
             key="vision_mode",
+            format_func=option_labels(),
             horizontal=True,
             help=mode_help,
         )
@@ -80,8 +82,8 @@ def render_tab_photo() -> None:
             st.session_state.pop("photo_draft", None)
             st.session_state.pop("photo_fingerprint", None)
             st.markdown(
-                "<div class='sheet-empty'>上传照片后，这里显示预览；"
-                "生成的图解会出现在下方。</div>",
+                t("<div class='sheet-empty'>上传照片后，这里显示预览；"
+                  "生成的图解会出现在下方。</div>"),
                 unsafe_allow_html=True,
             )
 
@@ -99,9 +101,9 @@ def render_tab_photo() -> None:
                 st.session_state.pop("photo_draft", None)
                 st.session_state["photo_fingerprint"] = fingerprint
             with col_upload:
-                horizontal = st.slider("裁剪左右范围（%）", 0, 100, (0, 100), key="crop_x")
-                vertical = st.slider("裁剪上下范围（%）", 0, 100, (0, 100), key="crop_y")
-                st.caption("保留完整主体；裁剪范围外的像素不会发送给视觉模型。")
+                horizontal = st.slider(t("裁剪左右范围（%）"), 0, 100, (0, 100), key="crop_x")
+                vertical = st.slider(t("裁剪上下范围（%）"), 0, 100, (0, 100), key="crop_y")
+                st.caption(t("保留完整主体；裁剪范围外的像素不会发送给视觉模型。"))
             signature = (fingerprint, horizontal, vertical, vision_mode)
             cached = st.session_state.get("photo_draft")
             if cached and cached[0] != signature:
@@ -113,12 +115,12 @@ def render_tab_photo() -> None:
             try:
                 cropped = crop_photo(image, horizontal, vertical)
                 with col_preview:
-                    st.image(cropped, caption="将用于识别的裁剪照片", width="stretch")
-                budget = st.number_input("单次任务运行预算（秒，不含人工确认时间）", 15, 600, 180,
+                    st.image(cropped, caption=t("将用于识别的裁剪照片"), width="stretch")
+                budget = st.number_input(t("单次任务运行预算（秒，不含人工确认时间）"), 15, 600, 180,
                                          key="photo_budget")
-                st.caption("预算在阶段边界检查；本地计算无法中途强制终止。")
-                if st.button("① 识别照片，进入确认", type="primary", width="stretch", key="btn_photo"):
-                    progress = st.progress(0, text="识别中…")
+                st.caption(t("预算在阶段边界检查；本地计算无法中途强制终止。"))
+                if st.button(t("① 识别照片，进入确认"), type="primary", width="stretch", key="btn_photo"):
+                    progress = st.progress(0, text=t("识别中…"))
                     orchestrator = None
                     try:
                         orchestrator = _build_orchestrator()
@@ -133,7 +135,8 @@ def render_tab_photo() -> None:
                         st.session_state["photo_draft"] = cached
                         st.session_state.pop("photo_failure", None)
                     except Exception as exc:
-                        st.error(f"识别失败（{type(exc).__name__}），原有图解已保留。请检查配置后重试。")
+                        st.error(t("识别失败（{kind}），原有图解已保留。请检查配置后重试。",
+                                   kind=type(exc).__name__))
                         logger.warning("Photo recognition failed (%s)", type(exc).__name__)
                         if orchestrator:
                             st.session_state["photo_failure"] = {
@@ -143,7 +146,7 @@ def render_tab_photo() -> None:
                     finally:
                         progress.empty()
                 if st.session_state.get("photo_failure"):
-                    with st.expander("最近一次失败的诊断"):
+                    with st.expander(t("最近一次失败的诊断")):
                         st.json(st.session_state["photo_failure"])
                 if cached:
                     result = render_photo_review(

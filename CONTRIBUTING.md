@@ -52,6 +52,9 @@ uv run --locked --extra dev --extra pose pytest -q
    兼容读取或清晰迁移说明，并更新测试和 changelog 片段。
 6. **保持分层方向。** `app/models`、`app/utils`、`app/services` 及 CLI/评测/试钩入口
    不导入 `app.ui` 或 Streamlit；界面层调用它们，反之不行（`tests/test_layering.py` 守卫）。
+7. **界面文字保持可翻译。** 已翻译的页面以 `t("…{name}…", name=value)` 书写中文原文
+   （`app/ui/language.py`），并在 `app/i18n/en.py` 增加英文条目；缺项由 `tests/test_i18n.py` 报告。
+   部件名、备注等已保存的数据不翻译。
 
 ## Pull Request 要求
 

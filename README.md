@@ -15,9 +15,13 @@ This README describes the current `main` branch. The version badge reflects the 
 version in `pyproject.toml`; entries under [Unreleased](CHANGELOG_EN.md#unreleased) may not
 be included in a published release.
 
-**Language:** The application interface, command-line help and generated patterns currently
-use Simplified Chinese. Interface names in this README are English translations, not the
-labels shown in the application. Full English localization is not yet available.
+**Language:** Simplified Chinese is the default. Choose **English** under “语言 / Language” at the
+top of the sidebar, or open the app with `?lang=en`, to use English for the main path: navigation,
+sidebar, photo review, manual input, the result page and its download buttons. Full English
+localization is not yet available: the 2D grid tab, the local-edit panels, trial records, the
+doll/cardigan/working-path tools and command-line help remain in Chinese. So do generated patterns
+and every downloaded file, which are identical in both languages. For those parts, interface names
+in this README are translations, not the labels shown.
 
 Photo analysis now runs locally by default. Cloud LLM interfaces, credential settings, and SDK dependencies have been removed. Review proportions and parts before generating; `--local` remains compatible with older commands.
 
