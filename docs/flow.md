@@ -43,6 +43,7 @@ JSON 输出 + Streamlit UI 展示 + 用户局部修正 + 下载 + 完整结果�
 | 文件 | 职责 |
 |------|------|
 | `app/main.py` | Streamlit 入口（薄壳：全局配置 + Tab 分发） |
+| `app/i18n/` | 界面文字翻译：以中文原文为键的英文目录；不涉及图解数据 |
 | `app/ui/` | 界面组件：侧栏、三个 Tab、结果渲染（进度追踪 / 局部修正 / 下载）、上传读取 |
 | `app/services/` | 不依赖 Streamlit 的应用逻辑：重生成、导入、尺寸/结构编辑与实体进度；UI、CLI 和工具共用 |
 | `app/utils/exporters.py` | Markdown 图解导出 |

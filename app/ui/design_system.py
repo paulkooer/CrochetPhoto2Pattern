@@ -18,6 +18,7 @@ import math
 import streamlit as st
 
 from app import PRODUCT_NAME, theme
+from app.ui.language import t
 
 # Magic-ring increase series: 6, 12, 18 … 36. r = N·stitch/2π grows linearly
 # with N, so the rings of a plain +6 sphere sit at equal spacing — that is
@@ -50,7 +51,7 @@ def ring_mark_svg(size: int = 88, animate: bool = True) -> str:
     parts = [
         f'<svg class="sheet-hero__mark{"" if animate else " is-static"}" '
         f'viewBox="0 0 96 96" width="{size}" height="{size}" role="img" '
-        f'aria-label="前六圈顶视图：6、12、18、24、30、36 针">',
+        f'aria-label="{t("前六圈顶视图：6、12、18、24、30、36 针")}">',
     ]
     for k in range(_MARK_ROUNDS, 0, -1):
         r = r_max * k / _MARK_ROUNDS
@@ -682,10 +683,10 @@ def render_hero() -> None:
           <div>
             <h1 class="sheet-hero__title">{html.escape(PRODUCT_NAME)}</h1>
             <p class="sheet-hero__lead">
-              把一张照片整理成比例、部件结构和逐圈针数，得到一份能边钩边勾选的玩偶图解。
+              {t("把一张照片整理成比例、部件结构和逐圈针数，得到一份能边钩边勾选的玩偶图解。")}
             </p>
             <p class="sheet-hero__note">
-              生成结果是设计草稿：尺寸、用线与可钩性以小样和试钩为准。
+              {t("生成结果是设计草稿：尺寸、用线与可钩性以小样和试钩为准。")}
             </p>
           </div>
         </header>

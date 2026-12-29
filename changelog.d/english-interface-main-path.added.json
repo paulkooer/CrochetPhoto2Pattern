@@ -1,0 +1,8 @@
+{
+  "zh": [
+    "侧栏顶部新增「语言 / Language」选择（也可用 `?lang=en` 打开），导航、侧栏、照片确认、手动输入、结果页与下载按钮可显示英文。默认仍为简体中文，原有文字不变；图解数据、针数、备份和所有导出文件不随界面语言变化。2D 网格、局部修正面板、试钩、人偶／开衫／工序工具、命令行和图解正文尚未翻译。"
+  ],
+  "en": [
+    "A “语言 / Language” picker at the top of the sidebar (or opening the app with `?lang=en`) shows navigation, the sidebar, photo review, manual input, the result page and its download buttons in English. Simplified Chinese stays the default with its text unchanged; pattern data, stitch counts, backups and all exported files do not depend on the interface language. The 2D grid, local-edit panels, trials, the doll/cardigan/working-path tools, the command line and pattern text are not translated yet."
+  ]
+}

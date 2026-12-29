@@ -48,6 +48,7 @@ only when an old structure has no attachment graph.
 | Path | Responsibility |
 |---|---|
 | `app/main.py` | thin Streamlit entry point and tab dispatch |
+| `app/i18n/` | display-string translation: Chinese source text is the key, English catalog, no pattern data |
 | `app/ui/` | sidebar, photo/manual/grid tabs, result rendering, progress, corrections, downloads, uploads |
 | `app/services/` | Streamlit-free regeneration, import, size/structure edits and physical progress shared by UI, CLI and tools |
 | `app/utils/images.py` | defensive decoding, size limits, EXIF orientation, transparent-image handling; no Streamlit |

@@ -22,8 +22,8 @@ from app.schemas import (
     PatternResult,
     ResultData,
     StructureData,
-    difficulty_label,
 )
+from app.ui.language import difficulty_formatter, option_labels, part_options, t
 from app.ui.result_renderer import md_safe, purge_result_state, render_results
 
 logger = logging.getLogger(__name__)
@@ -69,13 +69,13 @@ def _render_manual_preview(analysis: ImageAnalysis) -> bool:
     try:
         params = build(analysis.head_diameter_cm, None, gauge)
     except (ValueError, PatternGenerationError) as exc:
-        st.warning(f"暂不能生成：{md_safe(exc)}")
+        st.warning(t("暂不能生成：{error}", error=md_safe(exc)))
         return True
 
     def suggest(level):
         advice = crochetability_advice(build, gauge=gauge, level=level,
                                        size=analysis.head_diameter_cm, size_max=MAX_MANUAL_HEAD_CM)
-        options = [f"把头部直径提高到 {advice.size:g} cm"] if advice.size is not None else []
+        options = [t("把头部直径提高到 {size:g} cm", size=advice.size)] if advice.size is not None else []
         return options + preset_option(advice)
 
     return render_stitch_preview(params, suggest)
@@ -112,36 +112,37 @@ def _run_pipeline_from_analysis(analysis: ImageAnalysis) -> ResultData:
 
 
 def render_tab_manual() -> None:
-    st.subheader("手动设计玩偶")
+    st.subheader(t("手动设计玩偶"))
     st.markdown(
-        "<p class='sheet-note'>无需上传照片，填写人物比例、姿态与部件，"
-        "就能直接生成专属钩织图解。</p>",
+        t("<p class='sheet-note'>无需上传照片，填写人物比例、姿态与部件，"
+          "就能直接生成专属钩织图解。</p>"),
         unsafe_allow_html=True,
     )
 
     col_m1, col_m2 = st.columns(2)
     with col_m1:
         m_body_type = st.selectbox(
-            "体型（仅记录）", ["标准", "瘦", "胖"], key="m_body_type",
-            help="仅作为描述保存，不改变尺寸或针数；请用头径和整体高度调整比例。")
-        m_head_d = st.slider("头部直径 (cm)", 4.0, MAX_MANUAL_HEAD_CM, 9.0, 0.5, key="m_head_d")
-        m_height = st.slider("整体高度 (cm)", 10.0, 60.0, 18.0, 0.5, key="m_height")
+            t("体型（仅记录）"), ["标准", "瘦", "胖"], key="m_body_type", format_func=option_labels(),
+            help=t("仅作为描述保存，不改变尺寸或针数；请用头径和整体高度调整比例。"))
+        m_head_d = st.slider(t("头部直径 (cm)"), 4.0, MAX_MANUAL_HEAD_CM, 9.0, 0.5, key="m_head_d")
+        m_height = st.slider(t("整体高度 (cm)"), 10.0, 60.0, 18.0, 0.5, key="m_height")
         difficulty_options: tuple[Difficulty, ...] = ("easy", "medium", "hard")
         m_difficulty = st.select_slider(
-            "难度", options=difficulty_options, value="easy", key="m_difficulty",
-            format_func=difficulty_label,
+            t("难度"), options=difficulty_options, value="easy", key="m_difficulty",
+            format_func=difficulty_formatter(),
         )
 
     with col_m2:
-        m_pose = st.selectbox("姿态", ["站立", "坐姿", "其他"], key="m_pose")
+        m_pose = st.selectbox(t("姿态"), ["站立", "坐姿", "其他"], key="m_pose", format_func=option_labels())
         m_parts = st.multiselect(
-            "包含部件",
+            t("包含部件"),
             list(PART_NAMES),
             default=["头部", "身体"],
             key="m_parts",
+            format_func=part_options(),
         )
         m_features = st.text_input(
-            "主要特征（逗号分隔）",
+            t("主要特征（逗号分隔）"),
             "大眼睛, 圆脸, 卡通风格",
             key="m_features",
         )
@@ -161,21 +162,21 @@ def render_tab_manual() -> None:
         )
         blocked = _render_manual_preview(analysis)
 
-    if st.button("生成钩织图解", type="primary",
+    if st.button(t("生成钩织图解"), type="primary",
                  width="stretch", key="btn_manual", disabled=blocked):
         if analysis is None:
-            st.warning("请至少选择一个部件。")
+            st.warning(t("请至少选择一个部件。"))
         else:
             try:
-                with st.spinner("生成图解中…"):
+                with st.spinner(t("生成图解中…")):
                     result = _run_pipeline_from_analysis(analysis)
                 # 替换旧结果前清掉它命名空间下的 widget 状态，防累积
                 if "manual_result" in st.session_state:
                     purge_result_state(st.session_state.manual_result)
                 st.session_state.manual_result = result
-                st.success("图解已生成")
+                st.success(t("图解已生成"))
             except Exception as e:
-                st.error(f"生成失败: {md_safe(e)}")
+                st.error(t("生成失败: {error}", error=md_safe(e)))
                 logger.exception("Manual pipeline failed")
 
     if "manual_result" in st.session_state:

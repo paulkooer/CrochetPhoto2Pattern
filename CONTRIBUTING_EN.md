@@ -60,6 +60,9 @@ The pose extra is supported only on Python 3.11–3.12 and requires `libEGL.so.1
 6. **Keep the layering direction.** `app/models`, `app/utils`, `app/services` and the
    CLI/evaluation/trial entry points never import `app.ui` or Streamlit; the UI calls them,
    not the reverse (guarded by `tests/test_layering.py`).
+7. **Keep display text translatable.** On translated pages write the Chinese text as
+   `t("…{name}…", name=value)` (`app/ui/language.py`) and add the English entry to `app/i18n/en.py`;
+   `tests/test_i18n.py` reports missing entries. Never translate saved data such as part names or notes.
 
 ## Pull request requirements
 
